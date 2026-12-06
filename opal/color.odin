@@ -14,7 +14,7 @@ GRAY :: proc(shade: f32) -> Color {
 }
 GAINSBORO :: Color{220, 220, 220, 255}
 LIGHT_GRAY :: Color{211, 211, 211, 255}
-DARK_GRAY :: Color{169, 169, 169, 255}
+DARK_GRAY :: Color{40, 40, 40, 255}
 DIM_GRAY :: Color{105, 105, 105, 255}
 LIGHT_SLATE_GRAY :: Color{119, 136, 153, 255}
 SLATE_GRAY :: Color{112, 128, 144, 255}

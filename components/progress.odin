@@ -68,7 +68,7 @@ add_progress_bar :: proc(desc: ^Progress_Bar_Descriptor, loc := #caller_location
 	desc.base.background = theme.color.base_strong
 	desc.base.sizing.exact = theme.base_size * {8, 1}
 	desc.base.radius = desc.base.sizing.exact.y / 2
-	desc.base.clip_content = true
+	desc.base.overflow = true
 	begin_node(&desc.base)
 	add_node(
 		&{
@@ -90,4 +90,3 @@ add_progress_bar :: proc(desc: ^Progress_Bar_Descriptor, loc := #caller_location
 	// )
 	end_node()
 }
-

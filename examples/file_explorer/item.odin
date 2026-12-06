@@ -106,7 +106,7 @@ item_display_for_grid :: proc(
 			foreground = tw.BLUE_500 if self.file_info.is_dir else kn.WHITE,
 			stroke = tw.BLUE_500,
 			stroke_width = f32(i32(self.name == app.primary_selection)),
-			clip_content = true,
+			overflow = true,
 		},
 	).?
 	{
@@ -243,7 +243,7 @@ item_display_for_list :: proc(
 				font_size = 16,
 				sizing = {fit = {1, 1}, grow = {1, 0}, max = INFINITY},
 				foreground = node.foreground,
-				clip_content = true,
+				overflow = true,
 			},
 		)
 		// add_node(&{sizing = {grow = {1, 0}, max = INFINITY}})
@@ -274,7 +274,7 @@ item_display_for_list :: proc(
 		begin_node(
 			&{
 				sizing = {grow = {1, 0}, max = INFINITY, fit = {1, node.transitions[2]}},
-				clip_content = true,
+				overflow = true,
 				vertical = true,
 				padding = {0, 0, 0, 0},
 			},
@@ -385,4 +385,3 @@ item_handle_node_input :: proc(self: ^Item, app: ^Explorer, node: ^opal.Node) {
 		}
 	}
 }
-

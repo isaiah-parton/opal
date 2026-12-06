@@ -94,6 +94,13 @@ Node_Variant :: union #no_nil {
 }
 */
 
+Node_Overflow_Mode :: enum u8 {
+	Show,
+	Hide,
+	Scroll,
+	Always_Hide,
+}
+
 Sizing_Descriptor :: struct {
 	// Exact initial size
 	exact:        [2]f32,
@@ -172,19 +179,19 @@ Node_Descriptor :: struct {
 	is_root:          bool,
 
 	// If overflowing content is clipped
-	clip_content:     bool,
+	overflow_mode:    Node_Overflow_Mode,
 
 	// If text content can be selected
 	enable_selection: bool,
-
-	// Show/hide scrollbars when content overflows
-	show_scrollbars:  bool,
 
 	// Causes the node to maintain a hovered and active state until the mouse is released
 	sticky:           bool,
 
 	// Must be true for the node to receive mouse and keyboard events
 	interactive:      bool,
+
+	// Called after the parent's box is defined
+	on_parent_solved: proc(self: ^Node),
 
 	// Called after the default drawing behavior
 	on_draw:          proc(self: ^Node),
@@ -320,6 +327,14 @@ pop_node :: proc() {
 node_destroy :: proc(self: ^Node) {
 	if self.on_destroy != nil {
 		self.on_destroy(self)
+	}
+	if self.text_view != nil {
+		for &node, i in self.text_view.nodes {
+			if node.id == self.id {
+				ordered_remove(&self.text_view.nodes, i)
+				break
+			}
+		}
 	}
 	delete(self.children)
 	self^ = {}
@@ -507,7 +522,7 @@ node_receive_input_recursive :: proc(self: ^Node, layer: i32 = 0) {
 	layer := layer + self.layer
 	mouse_overlap := node_receive_input(self, layer)
 
-	if !mouse_overlap && self.clip_content {
+	if !mouse_overlap && self.overflow_mode != .Show {
 		return
 	}
 
@@ -524,6 +539,7 @@ node_solve_box :: proc(self: ^Node, offset: [2]f32) {
 		self.position -= self.size * self.align
 	} else if self.is_root {
 		self.position = self.exact_offset + global_ctx.screen_size * self.relative_offset
+		self.position -= self.size * self.align
 	}
 
 	self.box.min = offset + self.position
@@ -544,7 +560,7 @@ node_get_is_size_affected_by_parent :: proc(self: ^Node) -> bool {
 
 node_solve_absolute_size :: proc(self: ^Node) {
 	assert(self.layout_parent != nil)
-	self.size += self.layout_parent.size * self.sizing.relative
+	self.size = linalg.max(self.size, self.layout_parent.size * self.sizing.relative)
 }
 
 node_solve_box_recursive :: proc(
@@ -557,7 +573,7 @@ node_solve_box_recursive :: proc(
 
 	clip_box := clip_box
 
-	if self.parent != nil && self.parent.clip_content && !self.absolute {
+	if self.parent != nil && self.parent.overflow_mode != .Show && !self.absolute {
 		clip := box_get_rounded_clip(self.box, clip_box, self.parent.radius.x)
 		self.parent.has_clipped_child |= clip != .None
 		self.is_clipped = clip == .Full
@@ -570,6 +586,9 @@ node_solve_box_recursive :: proc(
 
 	self.has_clipped_child = false
 	for node in self.children {
+		if node.on_parent_solved != nil {
+			node.on_parent_solved(node)
+		}
 		node_solve_box_recursive(
 			node,
 			dirty,
@@ -941,12 +960,13 @@ node_solve_child_placement_recursive :: proc(self: ^Node, depth := 0) {
 		return
 	}
 
-	// self.overflow = linalg.max(self.content_size - self.size, 0)
 	node_solve_child_placement_in_range(self, 0, len(self.layout_children), node_get_span(self), 0)
 
 	for node in self.layout_children {
 		node_solve_child_placement_recursive(node, depth + 1)
 	}
+
+	self.overflow = linalg.max(self.content_size - self.size, 0)
 
 	return
 }
@@ -971,7 +991,7 @@ node_get_content_span :: proc(self: ^Node) -> f32 {
 }
 
 node_is_scrollable :: proc(self: ^Node) -> bool {
-	return self.overflow != {}
+	return self.overflow != {} && self.overflow_mode == .Scroll
 }
 
 // node_convert_paint_variant :: proc(self: ^Node, variant: Paint_Variant) -> kn.Paint_Index {
@@ -1019,10 +1039,11 @@ node_draw_recursive :: proc(self: ^Node, layer: i32 = 0, depth := 0) {
 	}
 
 	enable_scissor :=
-		self.clip_content &&
-		(self.has_clipped_child ||
-				max(self.overflow.x, self.overflow.y) > 0.1 ||
-				max(abs(self.scroll.x), abs(self.scroll.y)) > 0.1)
+		self.overflow_mode == .Always_Hide ||
+		(self.overflow_mode != .Show &&
+				(self.has_clipped_child ||
+						max(self.overflow.x, self.overflow.y) > 0.1 ||
+						max(abs(self.scroll.x), abs(self.scroll.y)) > 0.1))
 
 	layer := layer + self.layer
 
@@ -1158,7 +1179,9 @@ node_draw_recursive :: proc(self: ^Node, layer: i32 = 0, depth := 0) {
 
 		if self.enable_selection && self.text_view.active && self.text_view.show_cursor {
 			if cursor_index >= 0 && cursor_index <= len(self.glyphs) {
+				set_draw_order(99)
 				add_box(box_floored(self.text_view.cursor_box), 0, paint = get_text_cursor_color())
+				set_draw_order(int(layer))
 			}
 		}
 	}
@@ -1174,6 +1197,7 @@ node_draw_recursive :: proc(self: ^Node, layer: i32 = 0, depth := 0) {
 
 	// Outline
 	if self.style.stroke != {} && self.style.stroke_width > 0 {
+		set_draw_order(int(layer))
 		add_box_lines(
 			self.box,
 			self.style.radius,
@@ -1211,12 +1235,12 @@ node_fit_to_content :: proc(self: ^Node) {
 		linalg.min(linalg.max(self.content_size * self.sizing.fit, self.size), self.sizing.max),
 	)
 
-	self.overflow = linalg.max(self.content_size - self.size, 0)
-
 	// Enforce non-zero aspect ratios
 	if self.sizing.aspect_ratio != 0 {
 		node_enforce_aspect_ratio(self)
 	}
+
+	self.overflow = linalg.max(self.content_size - self.size, 0)
 }
 
 //
@@ -1308,7 +1332,7 @@ begin_node :: proc(desc: ^Node_Descriptor, loc := #caller_location) -> (self: No
 		// Initialize string reader for text construction
 		string_reader: strings.Reader
 		reader: Maybe(io.Reader)
-		if len(self.text) > 0 {
+		if len(self.text) > 0 || self.enable_selection {
 			reader = strings.to_reader(&string_reader, self.text)
 		}
 
@@ -1396,6 +1420,16 @@ begin_node :: proc(desc: ^Node_Descriptor, loc := #caller_location) -> (self: No
 						)
 						self.text_size.x += glyph.advance * self.font_size
 					} else if char == ' ' {
+						append(
+							glyphs,
+							Glyph {
+								node = self,
+								index = self.text_view.byte_length,
+								glyph = {},
+								offset = {self.text_size.x, 0},
+								codepoint = char,
+							},
+						)
 						self.text_size.x += font_impl_get_space_advance(self.font) * self.font_size
 					} else {
 						for char in fmt.tprintf("<0x%x>", char) {
@@ -1447,11 +1481,12 @@ begin_node :: proc(desc: ^Node_Descriptor, loc := #caller_location) -> (self: No
 					},
 				)
 
+				// TODO: Remove this
 				// Node requires a minimum size so the cursor appears correctly
-				self.content_size = linalg.max(
-					self.content_size,
-					[2]f32{0, font_impl_get_line_height(self.font) * self.font_size},
-				)
+				// self.content_size.y = max(
+				// 	self.content_size.y,
+				// 	font_impl_get_line_height(self.font) * self.font_size,
+				// )
 			}
 
 			self.glyphs = glyphs[self.text_glyph_index:]
@@ -1499,11 +1534,8 @@ end_node :: proc() {
 	// Handle scrolling
 	//
 
-	// Update scroll
-	node_update_scroll(self)
-
 	// Add scrollbars
-	if self.show_scrollbars && self.overflow != {} {
+	if self.overflow_mode == .Scroll && (self.overflow.x >= 1 || self.overflow.y >= 1) {
 		SCROLLBAR_SIZE :: 4
 		SCROLLBAR_PADDING :: 2
 
@@ -1589,4 +1621,15 @@ add_node :: proc(descriptor: ^Node_Descriptor, loc := #caller_location) -> Node_
 		end_node()
 	}
 	return self
+}
+
+@(deferred_none = _node)
+node :: proc(desc: ^Node_Descriptor, loc := #caller_location) -> bool {
+	begin_node(desc, loc)
+	return true
+}
+
+@(private = "file")
+_node :: proc() {
+	end_node()
 }

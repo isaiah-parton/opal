@@ -239,8 +239,7 @@ inspector_show :: proc(self: ^Inspector) {
 			&{
 				sizing = {exact = {0, 200}, grow = 1, max = INFINITY},
 				padding = 4,
-				clip_content = true,
-				show_scrollbars = true,
+				overflow_mode = .Scroll,
 				interactive = true,
 				vertical = true,
 			},
@@ -338,7 +337,7 @@ inspector_show :: proc(self: ^Inspector) {
 							fit = {0, ease.quadratic_in_out(node.transitions[0])},
 						},
 						content_align = {0, 1},
-						clip_content = true,
+						overflow_mode = .Hide,
 						vertical = true,
 					},
 				)
@@ -402,8 +401,7 @@ inspector_build_tree :: proc(self: ^Inspector) {
 		&{
 			sizing = {max = INFINITY, grow = 1, exact = {0, 200}},
 			vertical = true,
-			clip_content = true,
-			show_scrollbars = true,
+			overflow_mode = .Scroll,
 			interactive = true,
 		},
 	)
@@ -535,7 +533,7 @@ inspector_build_node_widget :: proc(self: ^Inspector, node: ^Node, depth := 0) {
 					fit = {0, ease.quadratic_in_out(button_node.transitions[0])},
 				},
 				content_align = {0, 1},
-				clip_content = true,
+				overflow_mode = .Hide,
 				vertical = true,
 			},
 		)

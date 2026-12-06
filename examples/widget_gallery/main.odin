@@ -274,7 +274,7 @@ do_text :: proc(
 	opal.push_id(opal.hash(loc))
 	defer opal.pop_id()
 
-	desc.clip_content = true
+	desc.overflow = true
 	desc.vertical = true
 
 	opal.begin_node(desc)

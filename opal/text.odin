@@ -229,7 +229,7 @@ text_view_delete_to :: proc(self: ^Text_View, t: Translation) {
 
 text_view_delete_selection :: proc(self: ^Text_View) {
 	selection := text_view_get_ordered_selection(self)
-	remove_range(&self.builder.buf, selection[0], selection[1])
+	remove_range(&self.builder.buf, selection[0], min(selection[1], len(self.builder.buf)))
 	self.selection = selection[0]
 }
 
@@ -423,6 +423,9 @@ text_view_get_glyph_selection :: proc(self: ^Text_View) -> [2]int {
 }
 
 text_view_get_hovered_text_index :: proc(self: ^Text_View) -> int {
+	if len(self.glyphs) == 0 {
+		return 0
+	}
 	return self.glyphs[self.hovered_glyph_index].index
 }
 
@@ -511,7 +514,7 @@ text_view_update_cursor_box :: proc(self: ^Text_View) {
 		)
 
 		if cursor_index == len(self.glyphs) {
-			// top_left.x += glyph.advance * glyph.node.font_size
+			top_left.x += glyph.advance * glyph.node.font_size
 		}
 
 		self.cursor_box = {{top_left.x, top_left.y}, {top_left.x + 2, top_left.y + line_height}}
@@ -752,7 +755,7 @@ Text_Agent :: struct {
 	// Storage
 	stack:             [dynamic]^Text_View,
 	dict:              map[Id]^Text_View,
-	array:             [dynamic]Text_View,
+	array:             [dynamic]^Text_View,
 
 	// State
 	last_click_time:   time.Time,
@@ -768,8 +771,9 @@ Text_Agent :: struct {
 text_agent_begin_view :: proc(self: ^Text_Agent, desc: Text_View_Descriptor) -> Maybe(^Text_View) {
 	view, ok := self.dict[desc.id]
 	if !ok {
-		append(&self.array, Text_View{desc = desc})
-		view = &self.array[len(self.array) - 1]
+		new_view := new_clone(Text_View{desc = desc})
+		append(&self.array, new_view)
+		view = new_view
 		self.dict[desc.id] = view
 	}
 	append(&self.stack, view)
@@ -811,6 +815,8 @@ text_agent_end_view :: proc(self: ^Text_Agent) {
 }
 
 text_agent_on_mouse_down :: proc(self: ^Text_Agent, button: Mouse_Button) {
+
+
 	self.active_view = self.hovered_view
 	self.active_id = self.hovered_id
 
@@ -835,17 +841,25 @@ text_agent_on_mouse_up :: proc(self: ^Text_Agent) {
 }
 
 text_agent_on_new_frame :: proc(self: ^Text_Agent) {
-	for &view, i in self.array {
+	ctx := global_ctx
+	for view, i in self.array {
 		if view.dead {
+			for node in view.nodes {
+				node.text_view = nil
+			}
 			delete(view.glyphs)
 			delete(view.nodes)
 			delete_key(&self.dict, view.id)
+			free(view)
 			unordered_remove(&self.array, i)
 		} else {
 			view.dead = true
-			view.active = self.active_view == &view
+			view.active = self.active_view == view
 		}
 	}
+
+	self.hovered_id = 0
+	self.hovered_view = nil
 
 	assert(len(self.stack) == 0)
 }

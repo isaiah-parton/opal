@@ -112,7 +112,7 @@ Paint_Variant :: union #no_nil {
 Wheel_Gradient :: Vector2
 
 User_Image :: struct {
-	index: int
+	index: int,
 }
 
 Stroke_Type :: enum {
@@ -203,11 +203,10 @@ Context_Descriptor :: struct {
 
 	// User-defined data for callbacks
 	callback_data:      rawptr,
-
-	graphics_adapter: Graphics_Adapter,
+	graphics_adapter:   Graphics_Adapter,
 
 	// If UI is redrawn continuously
-	continuous: bool
+	continuous:         bool,
 }
 
 Window_Adapter :: struct {
@@ -326,7 +325,7 @@ Context :: struct {
 	//
 	// Styles
 	//
-	theme: Theme,
+	theme:                  Theme,
 	style_stack:            [dynamic]^Node_Style,
 	style_array:            [dynamic]Node_Style,
 
@@ -339,11 +338,14 @@ Context :: struct {
 	// If the graphics backend should redraw the UI
 	active:                 bool,
 
+	// If the mouse moved
+	do_mouse_pass:          bool,
+
 	// Node inspector
 	inspector:              Inspector,
 
 	// Init time
-	init_at: time.Tick,
+	init_at:                time.Tick,
 }
 
 // @(private)
@@ -425,7 +427,6 @@ get_current_text :: proc() -> (text: ^Text_View, ok: bool) {
 //
 // Box helpers
 //
-
 
 
 //
@@ -634,6 +635,11 @@ handle_text_input :: proc(text: cstring) {
 	draw_frames(1)
 }
 
+handle_char_input :: proc(r: rune) {
+	append(&global_ctx.text_input, r)
+	draw_frames(1)
+}
+
 handle_key_repeat :: proc(key: Keyboard_Key) {
 	ctx := global_ctx
 	ctx.key_was_down[key] = false
@@ -749,6 +755,18 @@ ctx_on_input_received :: proc(ctx: ^Context) {
 begin :: proc() {
 	ctx := global_ctx
 
+	//
+	// Catch problems before they cause undefined behavior
+	//
+	assert(
+		len(ctx.style_stack) == 0,
+		"The style stack was not empty! You forgot to call pop_style() somewhere.",
+	)
+	assert(
+		len(ctx.node_stack) == 0,
+		"The node stack was not empty! You forgot to call end_node() somewhere.",
+	)
+
 	// Update redraw state
 	ctx.active = ctx.queued_frames > 0
 	if ctx.active {
@@ -790,7 +808,7 @@ begin :: proc() {
 	ctx.widget_hovered = false
 	ctx.current_node = nil
 
-	do_mouse_input_pass :=
+	ctx.do_mouse_pass =
 		ctx.mouse_position != ctx.last_mouse_position ||
 		ctx.mouse_button_down != ctx.mouse_button_was_down
 
@@ -800,15 +818,37 @@ begin :: proc() {
 	}
 
 	//
+	// Reset the node tree for reconstruction
+	//
+	for id, node in ctx.node_by_id {
+		if node.dead {
+			// TODO: Uhhhhh
+			if ctx.focused_id == node.id && node.parent != nil && node.parent.group {
+				ctx.focused_id = node.parent.id
+			}
+			delete_key(&ctx.node_by_id, node.id)
+			node_destroy(node)
+			(^Maybe(Node))(node)^ = nil
+		} else {
+			node.dead = true
+			node.dirty = false
+			node_update_scroll(node)
+		}
+	}
+
+	//
+	text_agent_on_new_frame(&ctx.text_agent)
+
+	//
 	// Process input received this frame
 	//
-	if do_mouse_input_pass {
+	if ctx.do_mouse_pass {
 		ctx_on_input_received(ctx)
 
 		// TODO: why
-		if !key_down(.Left) {
-			ctx.text_agent.hovered_view = nil
-		}
+		// if !key_down(.Left) {
+		// 	ctx.text_agent.hovered_view = nil
+		// }
 
 		if ctx.hovered_node != nil {
 			node := ctx.hovered_node
@@ -818,7 +858,7 @@ begin :: proc() {
 				ctx.widget_hovered = true
 
 				// Select the node's text view
-				if node.enable_selection && node.text_view != nil {
+				if node.text_view != nil {
 					// if point_in_box(ctx.mouse_position, node_get_text_box(node)) {
 					ctx.text_agent.hovered_view = node.text_view
 					// }
@@ -883,39 +923,6 @@ begin :: proc() {
 		node_propagate_input_recursive(root)
 	}
 
-	//
-	// Reset the node tree for reconstruction
-	//
-	for id, node in ctx.node_by_id {
-		if node.dead {
-			// TODO: Uhhhhh
-			if ctx.focused_id == node.id && node.parent != nil && node.parent.group {
-				ctx.focused_id = node.parent.id
-			}
-			delete_key(&ctx.node_by_id, node.id)
-			node_destroy(node)
-			(^Maybe(Node))(node)^ = nil
-		} else {
-			node.dead = true
-			node.dirty = false
-		}
-	}
-
-	//
-	// Catch problems before they cause undefined behavior
-	//
-	assert(
-		len(ctx.style_stack) == 0,
-		"The style stack was not empty! You forgot to call pop_style() somewhere.",
-	)
-	assert(
-		len(ctx.node_stack) == 0,
-		"The node stack was not empty! You forgot to call end_node() somewhere.",
-	)
-
-	//
-	text_agent_on_new_frame(&ctx.text_agent)
-
 	// Reset arrays for rebuilding UI
 	clear(&ctx.roots)
 	clear(&ctx.layout_roots)
@@ -923,12 +930,7 @@ begin :: proc() {
 	clear(&ctx.glyphs)
 
 	// Begin root node
-	begin_node(
-		&{
-			sizing = {exact = ctx.screen_size},
-			vertical = true,
-		},
-	)
+	begin_node(&{sizing = {exact = ctx.screen_size}, vertical = true})
 
 	// Show window controls
 	// begin_node(
@@ -1068,6 +1070,11 @@ ctx_solve_positions_and_draw :: proc(self: ^Context) {
 	for root in self.roots {
 		node_draw_recursive(root)
 	}
+
+	// set_draw_order(99)
+	// if self.text_agent.focused_view != nil {
+	// 	add_box(self.text_agent.focused_view.cursor_box, 0, WHITE)
+	// }
 }
 
 set_cursor :: proc(cursor: Cursor) {
@@ -1124,7 +1131,10 @@ scrollbar_on_draw :: proc(self: ^Node) {
 	j := 1 - i
 
 	inner_box := Box{self.box.min + self.padding.xy, self.box.max - self.padding.zw}
-	length := max((inner_box.max[i] - inner_box.min[i]) * owner.size[i] / owner.content_size[i], 30)
+	length := max(
+		(inner_box.max[i] - inner_box.min[i]) * owner.size[i] / owner.content_size[i],
+		30,
+	)
 
 	scroll_travel := max(owner.content_size[i] - owner.size[i], 0)
 	scroll_time := owner.scroll[i] / scroll_travel

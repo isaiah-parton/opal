@@ -298,7 +298,7 @@ main :: proc() {
 					vertical = true,
 					padding = 1,
 					radius = window_radius,
-					clip_content = window_radius > 0,
+					overflow = window_radius > 0,
 					interactive = true,
 				},
 			)
@@ -464,7 +464,7 @@ main :: proc() {
 									node := begin_node(
 										&{
 											sizing = {grow = 1, max = INFINITY},
-											clip_content = true,
+											overflow = true,
 											content_align = {0, 0.5},
 											interactive = true,
 										},
@@ -566,7 +566,7 @@ main :: proc() {
 										vertical = true,
 										sizing = {grow = 1, max = INFINITY},
 										show_scrollbars = true,
-										clip_content = true,
+										overflow = true,
 										interactive = true,
 										padding = 8,
 									},
@@ -611,7 +611,7 @@ main :: proc() {
 										gap = 12,
 										background = global_ctx.theme.color.background,
 										show_scrollbars = true,
-										clip_content = true,
+										overflow = true,
 										interactive = true,
 									},
 								)
@@ -742,7 +742,7 @@ do_text :: proc(
 	push_id(hash(loc))
 	defer pop_id()
 
-	desc.clip_content = true
+	desc.overflow = true
 	desc.vertical = true
 
 	begin_node(desc)
