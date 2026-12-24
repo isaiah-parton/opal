@@ -577,7 +577,7 @@ node_solve_box_recursive :: proc(
 		clip := box_get_rounded_clip(self.box, clip_box, self.parent.radius.x)
 		self.parent.has_clipped_child |= clip != .None
 		self.is_clipped = clip == .Full
-		clip_box = box_clamped(clip_box, self.box)
+		clip_box = box_clamped(clip_box, self.parent.box)
 	}
 
 	when ODIN_DEBUG {

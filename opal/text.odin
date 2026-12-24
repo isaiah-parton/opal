@@ -423,7 +423,7 @@ text_view_get_glyph_selection :: proc(self: ^Text_View) -> [2]int {
 }
 
 text_view_get_hovered_text_index :: proc(self: ^Text_View) -> int {
-	if len(self.glyphs) == 0 {
+	if self.hovered_glyph_index >= len(self.glyphs) {
 		return 0
 	}
 	return self.glyphs[self.hovered_glyph_index].index
